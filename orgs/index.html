@@ -191,6 +191,15 @@
   .fbl ul{margin:0;padding-inline-start:18px} .fbl li{margin:3px 0}
   .fbl.keep{border-color:var(--ok);background:var(--ok-soft)} .fbl.keep b{color:var(--ok)}
   .fbl.fix{border-color:var(--warn);background:var(--warn-soft)} .fbl.fix b{color:var(--warn)}
+  .cohort{display:none;margin:18px 0 6px;background:var(--blue-soft);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+  .cohort.on{display:block}
+  .cohort .ck{font-size:12px;font-weight:800;color:var(--blue);margin-bottom:8px}
+  .cohort label{display:block;font-size:13.5px;font-weight:700;margin:10px 0 4px}
+  .cohort input{width:100%;font:inherit;font-size:15px;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:#fff}
+  .cohort input.err{border-color:#D7263D}
+  .cohort .note{font-size:12.5px;color:var(--muted);margin-top:10px;line-height:1.6}
+  .savebox{margin:0 0 18px;padding:10px 14px;border-radius:12px;font-size:13.5px;font-weight:700}
+  .savebox.ok{background:#E6F4EA;color:#1E6B34}.savebox.wait{background:var(--blue-soft);color:var(--blue)}.savebox.bad{background:#FDECEE;color:#A61B2E}
   @media print{.noprint,.brandbar .tag{display:none}.card{box-shadow:none;border:0}body{background:#fff}}
 </style>
 </head>
@@ -215,9 +224,17 @@
       <div class="get"><b>מיקום על מטריצה</b><span>הפרופיל הארגוני שלכם</span></div>
       <div class="get"><b>משוב מפורט</b><span>מה לשמר, מה לחזק ומאיפה להתחיל</span></div>
     </div>
+    <div class="cohort" id="cohortBox">
+      <div class="ck" id="cohortName"></div>
+      <label for="orgName">שם הארגון *</label>
+      <input id="orgName" type="text" maxlength="200" autocomplete="organization">
+      <label for="fillerRole">מי ממלא/ת? (שמות או תפקידים, לא חובה)</label>
+      <input id="fillerRole" type="text" maxlength="200">
+      <p class="note">במסגרת התוכנית, התשובות והתוצאות נשמרות אצל SFI לצורך הליווי וההערכה של התוכנית. הן לא מוצגות לארגונים אחרים. נמלא את השאלון שוב בסוף התוכנית, כדי לראות את התזוזה.</p>
+    </div>
     <div class="cta">
       <button class="btn primary" onclick="start()">מתחילים באבחון</button>
-      <span class="time">כ-10 דקות · אנונימי</span>
+      <span class="time" id="timeNote">כ-10 דקות · אנונימי</span>
     </div>
   </div>
 
@@ -466,7 +483,36 @@ const Q=[
 ];
 let cur=0; const ans={};
 const $=s=>document.querySelector(s);
-function start(){$("#intro").style.display="none";$("#app").style.display="block";cur=0;render();window.scrollTo({top:0});}
+/* ---- שמירה לקבוצות (מחזורי הכשרה): פעילה רק עם ?c=<קוד מחזור> בקישור. בלי הפרמטר הכלי אנונימי ולא שומר ---- */
+const TOOL_VERSION="v7";
+const COHORTS={mabadata26:"מעבדאטה 2026 · יד הנדיב"};
+const COHORT=(()=>{const c=(new URLSearchParams(location.search).get("c")||"").trim().toLowerCase();return /^[a-z0-9_-]{1,40}$/.test(c)?c:"";})();
+const SB_URL="https://hyzfxdrmbvzqrhbsmoyb.supabase.co/rest/v1/mazpen_responses";
+const SB_KEY="sb_publishable_VZbqqF0SFXcX6nTOq-5qxg_DVlg5szj"; /* מפתח ציבורי; בטבלה מותרת רק הוספה (RLS) */
+let ORG={name:"",role:""};
+if(COHORT){
+  $("#cohortBox").classList.add("on");
+  $("#cohortName").textContent=COHORTS[COHORT]||("קבוצה: "+COHORT);
+  $("#timeNote").textContent="כ-10 דקות · התשובות נשמרות אצל SFI";
+}
+async function saveResult(r){
+  if(!COHORT)return;
+  const box=$("#saveBox"); if(!box)return;
+  box.className="savebox wait noprint"; box.textContent="שומרים את התוצאות...";
+  const dims={}; Object.keys(r.dims).forEach(d=>dims[d]=r.dims[d]===null?null:Math.round(r.dims[d]*10)/10);
+  const row={cohort:COHORT,org_name:ORG.name,filler_role:ORG.role||null,digital_score:Math.round(r.digital*10)/10,data_score:Math.round(r.data*10)/10,dims,answers:ans,tool_version:TOOL_VERSION};
+  try{
+    const res=await fetch(SB_URL,{method:"POST",headers:{"apikey":SB_KEY,"Content-Type":"application/json","Prefer":"return=minimal"},body:JSON.stringify(row)});
+    if(!res.ok)throw new Error(res.status);
+    box.className="savebox ok noprint"; box.textContent="✓ התוצאות נשמרו אצל SFI ("+ORG.name+"). כדאי לשמור גם צילום מסך של הדוח.";
+  }catch(e){
+    box.className="savebox bad noprint"; box.textContent="לא הצלחנו לשמור את התוצאות. צלמו מסך של הדוח ושלחו אותו לצוות התוכנית.";
+  }
+}
+function start(){
+  if(COHORT){const o=$("#orgName");ORG.name=o.value.trim();ORG.role=$("#fillerRole").value.trim();
+    if(!ORG.name){o.classList.add("err");o.placeholder="צריך למלא את שם הארגון";o.focus();return;} o.classList.remove("err");}
+  $("#intro").style.display="none";$("#app").style.display="block";cur=0;render();window.scrollTo({top:0});}
 function skipped(q){ if(!q.dependsOn)return false;
   if(q.dependsOn.qid==="q8"){ const arr=ans.q8||{}; return !(arr&&Object.values(arr).some(v=>typeof v==="number"&&v>=3)); }
   if(q.dependsOn.qid==="q27"){ return ans.q27!==100; } return false; }
@@ -600,7 +646,9 @@ function showResults(){
     h+=`</div></div>`; });
   h+=`<p class="secp" style="margin-top:22px">רוצים לעבור על התוצאות עם מישהו? מחלקת דאטה ומדידה של SFI ישמח לעזור לכם להפוך את הדוח לתכנית עבודה.</p>`;
   h+=`<div class="nav noprint" style="justify-content:center;margin-top:26px"><button class="btn ghost" onclick="window.print()">שמירה / הדפסה</button><button class="btn ghost" onclick="location.reload()">מילוי מחדש</button></div>`;
+  if(COHORT)h=`<div id="saveBox" class="savebox wait noprint"></div>`+h;
   const r=$("#results"); r.innerHTML=h; r.style.display="block"; window.scrollTo({top:0,behavior:'smooth'});
+  saveResult({digital,data,dims});
 }
 </script>
 
