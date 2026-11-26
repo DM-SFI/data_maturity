@@ -154,7 +154,7 @@
   .sc .scx{font-size:12.5px;color:var(--muted);margin:10px 0 0}
   .lvbadge{display:inline-block;font-size:12.5px;font-weight:800;padding:3px 12px;border-radius:999px;white-space:nowrap}
   .sc .lvbadge{margin-top:12px}
-  .lv0{background:color-mix(in srgb,var(--danger) 14%,transparent);color:var(--danger)}
+  .lv0{background:rgba(214,69,65,.14);color:var(--danger)}
   .lv1{background:var(--warn-soft);color:var(--warn)}
   .lv2{background:var(--ok-soft);color:var(--ok)}
   .quad .qk{font-size:12.5px;font-weight:800;color:var(--muted);margin-bottom:2px}
@@ -198,10 +198,18 @@
   .cohort input{width:100%;font:inherit;font-size:15px;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:#fff}
   .cohort input.err{border-color:#D7263D}
   .cohort .note{font-size:12.5px;color:var(--muted);margin-top:10px;line-height:1.6}
+  .pdfmode .noprint{display:none !important}
+  .pdfmode #results ol{list-style:none;padding-right:0;counter-reset:pn}
+  .pdfmode #results ol>li{counter-increment:pn}
+  .pdfmode #results ol>li::before{content:counter(pn) ". ";font-weight:800;color:var(--blue)}
+  .pdfmode #results ul{list-style:none;padding-right:0}
+  .pdfmode #results ul>li::before{content:"• ";font-weight:800}
   .savebox{margin:0 0 18px;padding:10px 14px;border-radius:12px;font-size:13.5px;font-weight:700}
   .savebox.ok{background:#E6F4EA;color:#1E6B34}.savebox.wait{background:var(--blue-soft);color:var(--blue)}.savebox.bad{background:#FDECEE;color:#A61B2E}
   @media print{.noprint,.brandbar .tag{display:none}.card{box-shadow:none;border:0}body{background:#fff}}
 </style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 </head>
 <body>
 <div class="wrap">
@@ -483,6 +491,39 @@ const Q=[
 ];
 let cur=0; const ans={};
 const $=s=>document.querySelector(s);
+/* ---- הורדת הדוח כ-PDF (A4, כמה עמודים, שבירה רק בין בלוקים) ---- */
+async function makePDF(){
+  const el=$("#results"), SCALE=2; let cuts=[];
+  const canvas=await html2canvas(el,{scale:SCALE,backgroundColor:"#ffffff",useCORS:true,logging:false,windowWidth:1000,
+    onclone:(doc)=>{
+      doc.body.classList.add("pdfmode");
+      const r=doc.querySelector("#results"); r.style.width="860px"; r.style.maxWidth="none"; r.style.boxShadow="none";
+      const top=r.getBoundingClientRect().top;
+      r.querySelectorAll(":scope > *, :scope > * > *, tr, li, .fbl").forEach(n=>{const b=n.getBoundingClientRect(); if(b.height>0)cuts.push(Math.round((b.bottom-top)*SCALE));});
+    }});
+  cuts=[...new Set(cuts)].sort((a,b)=>a-b);
+  const {jsPDF}=window.jspdf; const pdf=new jsPDF("p","mm","a4");
+  const M=10, W=210-2*M, H=297-2*M; const pxPerMm=canvas.width/W; const pageH=Math.floor(H*pxPerMm);
+  let y=0,i=0;
+  while(y<canvas.height-4){
+    let end=Math.min(y+pageH,canvas.height);
+    if(end<canvas.height){const ok=cuts.filter(c=>c>y+pageH*0.45&&c<=y+pageH); if(ok.length)end=ok[ok.length-1]+6;}
+    const h=end-y; const c=document.createElement("canvas"); c.width=canvas.width; c.height=h;
+    const g=c.getContext("2d"); g.fillStyle="#fff"; g.fillRect(0,0,c.width,h); g.drawImage(canvas,0,y,canvas.width,h,0,0,canvas.width,h);
+    const img=c.toDataURL("image/jpeg",0.92); if(window.__pdfDebug)window.__pdfDebug.push(img);
+    if(i>0)pdf.addPage(); pdf.addImage(img,"JPEG",M,M,W,h/pxPerMm);
+    y=end; i++;
+  }
+  return pdf;
+}
+async function downloadPDF(btn){
+  const t=btn.textContent; btn.disabled=true; btn.textContent="מכינים את הקובץ...";
+  try{ const pdf=await makePDF(); const d=new Date().toLocaleDateString("he-IL").replace(/\./g,"-");
+    const who=(ORG&&ORG.name)?" - "+ORG.name.replace(/[\\/:*?"<>|]/g,""):"";
+    pdf.save("מצפן בשלות דאטה"+who+" - "+d+".pdf");
+  }catch(e){ alert("לא הצלחנו להכין PDF. אפשר להשתמש בכפתור 'הדפסה' ולבחור 'שמירה כ-PDF'."); }
+  finally{ btn.disabled=false; btn.textContent=t; }
+}
 /* ---- שמירה לקבוצות (מחזורי הכשרה): פעילה רק עם ?c=<קוד מחזור> בקישור. בלי הפרמטר הכלי אנונימי ולא שומר ---- */
 const TOOL_VERSION="v7";
 const COHORTS={mabadata26:"מעבדאטה 2026 · יד הנדיב"};
@@ -645,7 +686,7 @@ function showResults(){
     if(f.fix.length)h+=`<div class="fbl fix"><b>לחיזוק</b><ul>${f.fix.map(t=>`<li>${t}</li>`).join("")}</ul></div>`;
     h+=`</div></div>`; });
   h+=`<p class="secp" style="margin-top:22px">רוצים לעבור על התוצאות עם מישהו? מחלקת דאטה ומדידה של SFI ישמח לעזור לכם להפוך את הדוח לתכנית עבודה.</p>`;
-  h+=`<div class="nav noprint" style="justify-content:center;margin-top:26px"><button class="btn ghost" onclick="window.print()">שמירה / הדפסה</button><button class="btn ghost" onclick="location.reload()">מילוי מחדש</button></div>`;
+  h+=`<div class="nav noprint" style="justify-content:center;margin-top:26px"><button class="btn primary" id="pdfBtn" onclick="downloadPDF(this)">הורדת PDF</button><button class="btn ghost" onclick="window.print()">הדפסה</button><button class="btn ghost" onclick="location.reload()">מילוי מחדש</button></div>`;
   if(COHORT)h=`<div id="saveBox" class="savebox wait noprint"></div>`+h;
   const r=$("#results"); r.innerHTML=h; r.style.display="block"; window.scrollTo({top:0,behavior:'smooth'});
   saveResult({digital,data,dims});
